@@ -1,0 +1,23 @@
+Why: the Python servers were the last Python left on the IDE's hot path and the
+second-bind path crashed with a 20-line OSError traceback every time a launcher
+raced the health check. Splitting the work C (HTTP/process/file server, raw
+syscalls, no runtime) and Rust (websocket<->PTY bridge, where the concurrency
+and framing want memory safety) gives two static-feeling native binaries with
+zero package dependencies.
+
+Design points kept on purpose:
+- Ports, root (~/muse-code), JSON shapes and error strings are unchanged so
+  index.html and the Electron main.js need no protocol edits -- only the spawn
+  lines in main.js change when the binaries are installed.
+- SO_REUSEADDR is only for TIME_WAIT; a live second listener still fails to
+  bind, and that case now prints one line and exits 0 ("already running").
+- EADDRINUSE exit 0 is deliberate: a launcher asking for a server that is
+  already up is not an error.
+- /api/run kills the whole process group on the 60s timeout (Python leaked
+  children); everything else matches Python's behaviour, including the
+  urllib provider-error wording.
+- terminal restore keeps the last resize size across `restart` (the page only
+  sends resize on connect; Python reset to 24x80 and the terminal stayed small
+  until dragged).
+- Tests use a throwaway HOME and test ports so the live ~/muse-code and the
+  live 4747/4748 servers are never touched.
